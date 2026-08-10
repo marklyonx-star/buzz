@@ -210,7 +210,15 @@ export function useComposerLinkPreviews(content: string, enabled = true) {
   liveCandidatesRef.current = extractCandidates(content).map(
     (preview) => preview.href,
   );
-  const previews = useResolvedLinkPreviews(suppressed ? [] : candidates);
+  // A URL freshly entering the composer (paste, or finishing typing one) should
+  // get a fresh fetch rather than a stale negative cache hit — the user is
+  // actively asking for this link's card now. useResolvedLinkPreviews handles
+  // the timing (invalidate a newly-present href's NEGATIVE cache entry before
+  // it reads the cache); healthy hits and passive message-list scroll are
+  // untouched, so the shared cache still does its job everywhere else.
+  const previews = useResolvedLinkPreviews(suppressed ? [] : candidates, {
+    refetchNewNegatives: true,
+  });
   // Clear a "hide previews" suppression as soon as the LIVE draft has no
   // supported candidates — not the debounced set, whose lag would otherwise let
   // a clear-then-retype race keep suppression stuck on after the draft changed.

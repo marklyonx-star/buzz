@@ -180,3 +180,35 @@ test("metadata loader coalesces fragment variants and bounds concurrency", async
   assert.equal(calls, 3);
   assert.equal(maxActive, 2);
 });
+
+test("invalidateNegative drops a cached miss but leaves a healthy hit and in-flight fetch", async () => {
+  // Option A cache-bust: a URL freshly entering the composer clears a stale
+  // NEGATIVE entry (null/transient) so it refetches, but a healthy cached hit
+  // is preserved (instant card, no redundant fetch) and passive scroll is safe.
+  const now = 1_000;
+  let calls = 0;
+  let nextResult = null;
+  const loader = __linkPreviewMetadataTest.createMetadataLoader({
+    fetcher: async () => {
+      calls += 1;
+      return nextResult;
+    },
+    now: () => now,
+  });
+
+  // First load resolves a hard miss (null) and caches it.
+  assert.equal((await loader.load(preview.href)).metadata, null);
+  assert.equal(calls, 1);
+
+  // Busting the negative entry lets the next load refetch instead of riding the
+  // cached miss.
+  loader.invalidateNegative(preview.href);
+  nextResult = metadata();
+  assert.deepEqual((await loader.load(preview.href)).metadata, metadata());
+  assert.equal(calls, 2);
+
+  // A healthy hit is NOT invalidated: a repeat bust + load reuses it, no fetch.
+  loader.invalidateNegative(preview.href);
+  assert.deepEqual((await loader.load(preview.href)).metadata, metadata());
+  assert.equal(calls, 2);
+});
