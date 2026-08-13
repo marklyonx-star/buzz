@@ -24,10 +24,9 @@ const BAKED_DEFAULTS = [
 // tri-state provider, harnessOverride derivation), and it ignores
 // agentCommand/harnessOverride entirely. This spec therefore pins UI behavior
 // (open → edit → save → persisted in UI), not wire semantics. The inherit
-// toggle is not reachable here at all (see the routing pin below) — its
-// behavior is covered by B3b's component-level pinning test (inherit-toggle
-// → gate → submit); wire semantics stay component-test territory
-// (personaRuntimeModel.test.mjs).
+// command-log assertion below pins the changed parallelism field and confirms
+// the instance route does not write the linked definition. Broader partial
+// update semantics stay component-test territory (personaRuntimeModel.test.mjs).
 
 // Tyler's pubkey maps to gooseSurface in the mock bridge (runtimeId "goose"),
 // which supports LLM provider selection — same seed the readiness-screenshot
@@ -61,6 +60,36 @@ async function openEditDialog(page: import("@playwright/test").Page) {
   });
   // Provider field visible = runtime catalog loaded and form settled.
   await expect(page.locator("#edit-agent-llm-provider")).toBeVisible({
+    timeout: 10_000,
+  });
+}
+
+async function openLinkedAgentProfile(page: import("@playwright/test").Page) {
+  await installMockBridge(page, {
+    managedAgents: [
+      {
+        pubkey: AGENT_PUBKEY,
+        name: AGENT_NAME,
+        personaId: PERSONA_ID,
+        status: "stopped",
+        channelNames: ["agents"],
+      },
+    ],
+    personas: [
+      {
+        id: PERSONA_ID,
+        displayName: "Edit E2E Persona",
+        systemPrompt: "You are the edit-agent e2e persona.",
+      },
+    ],
+  });
+
+  await page.goto("/");
+  await page.getByTestId("open-agents-view").click();
+  await page
+    .getByRole("button", { name: "Edit E2E Persona agent profile" })
+    .click();
+  await expect(page.getByTestId("user-profile-panel")).toBeVisible({
     timeout: 10_000,
   });
 }
@@ -357,43 +386,10 @@ test.describe("edit agent dialog", () => {
   }) => {
     // Routing pin for handleEditAgent (UserProfilePanel): when the agent has
     // a resolvable non-built-in persona, the Edit quick action opens the
-    // DEFINITION editor (persona dialog), not EditAgentDialog. The instance
-    // editor (and its inherit-runtime toggle) is reachable for persona-linked
-    // agents only via the requestOpenEditAgent event (ConfigNudgeCard) — no
-    // plain UI path — so its inherit-toggle behavior is covered by B3b's
-    // component-level pinning test, not e2e.
-    await installMockBridge(page, {
-      managedAgents: [
-        {
-          pubkey: AGENT_PUBKEY,
-          name: AGENT_NAME,
-          personaId: PERSONA_ID,
-          status: "stopped",
-          channelNames: ["agents"],
-        },
-      ],
-      personas: [
-        {
-          id: PERSONA_ID,
-          displayName: "Edit E2E Persona",
-          systemPrompt: "You are the edit-agent e2e persona.",
-        },
-      ],
-    });
-
-    await page.goto("/");
-    await page.getByTestId("open-agents-view").click();
-
-    // Persona-linked agents render grouped under the persona's card name.
-    const agentButton = page.getByRole("button", {
-      name: "Edit E2E Persona agent profile",
-    });
-    await expect(agentButton).toBeVisible({ timeout: 10_000 });
-    await agentButton.click();
-
-    await expect(page.getByTestId("user-profile-panel")).toBeVisible({
-      timeout: 10_000,
-    });
+    // DEFINITION editor (persona dialog), not EditAgentDialog. The separate
+    // instance action is pinned below so these two edit surfaces cannot be
+    // collapsed back into one ambiguous route.
+    await openLinkedAgentProfile(page);
     await page.getByTestId("user-profile-edit-agent").click();
 
     // Definition editor opens; the instance editor does not.
@@ -405,5 +401,60 @@ test.describe("edit agent dialog", () => {
     await expect(page.locator("#persona-display-name")).toHaveValue(
       "Edit E2E Persona",
     );
+  });
+
+  test("profile exposes a distinct instance editor for persona-linked agents", async ({
+    page,
+  }) => {
+    await openLinkedAgentProfile(page);
+    await expect(
+      page.getByRole("button", { name: "Edit definition", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Edit instance", exact: true }),
+    ).toBeVisible();
+    await page.getByTestId("user-profile-edit-instance").click();
+
+    await expect(page.getByTestId("edit-agent-dialog")).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.getByTestId("persona-dialog")).not.toBeVisible();
+  });
+
+  test("linked instance editor saves parallelism without updating the definition", async ({
+    page,
+  }) => {
+    await openLinkedAgentProfile(page);
+    await page.getByTestId("user-profile-edit-instance").click();
+
+    const dialog = page.getByTestId("edit-agent-dialog");
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    await dialog.getByRole("button", { name: "Advanced", exact: true }).click();
+    await dialog.locator("#edit-agent-parallelism").fill("5");
+
+    const commandsBeforeSave = await page.evaluate(
+      () => window.__BUZZ_E2E_COMMAND_LOG__?.length ?? 0,
+    );
+    await dialog.getByTestId("edit-agent-dialog-submit").click();
+    await expect(dialog).not.toBeVisible();
+
+    const writes = await page.evaluate((start) => {
+      return (window.__BUZZ_E2E_COMMAND_LOG__ ?? [])
+        .slice(start)
+        .filter((entry) =>
+          ["update_managed_agent", "update_persona"].includes(entry.command),
+        );
+    }, commandsBeforeSave);
+    expect(writes).toEqual([
+      {
+        command: "update_managed_agent",
+        payload: {
+          input: expect.objectContaining({
+            parallelism: 5,
+            pubkey: AGENT_PUBKEY,
+          }),
+        },
+      },
+    ]);
   });
 });

@@ -4,6 +4,7 @@ import {
   Pencil,
   Play,
   RefreshCw,
+  SlidersHorizontal,
   Sparkles,
   Square,
   UserMinus,
@@ -34,6 +35,7 @@ export function ProfilePrimaryActions({
   onAgentRestart,
   onCreateCard,
   onEditAgent,
+  onEditInstance,
   onMessage,
   pubkey,
   unfollowMutation,
@@ -49,6 +51,7 @@ export function ProfilePrimaryActions({
   onAgentRestart?: () => void;
   onCreateCard?: () => void;
   onEditAgent: () => void;
+  onEditInstance?: () => void;
   onMessage?: () => void;
   pubkey: string;
   unfollowMutation: ReturnType<typeof useUnfollowMutation>;
@@ -89,9 +92,17 @@ export function ProfilePrimaryActions({
       {canEditAgent ? (
         <ProfileQuickAction
           icon={Pencil}
-          label="Edit"
+          label={onEditInstance ? "Edit definition" : "Edit"}
           onClick={onEditAgent}
           testId="user-profile-edit-agent"
+        />
+      ) : null}
+      {onEditInstance ? (
+        <ProfileQuickAction
+          icon={SlidersHorizontal}
+          label="Edit instance"
+          onClick={onEditInstance}
+          testId="user-profile-edit-instance"
         />
       ) : null}
       {onAgentPrimaryAction && agentActionLabel ? (
