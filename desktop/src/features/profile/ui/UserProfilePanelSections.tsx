@@ -10,6 +10,7 @@ import {
 import { MemorySection } from "@/features/agent-memory/ui/MemorySection";
 import { useAgentWorking } from "@/features/agents/agentWorkingSignal";
 import { getManagedAgentPrimaryActionLabel } from "@/features/agents/lib/managedAgentControlActions";
+import { requestOpenEditAgent } from "@/features/agents/openEditAgentEvent";
 import { RestartDiffBadge } from "@/features/agents/ui/RestartDiffBadge";
 import { ManagedAgentLogPanel } from "@/features/agents/ui/ManagedAgentLogPanel";
 import { AgentConfigPanel } from "@/features/agents/ui/AgentConfigPanel";
@@ -356,6 +357,11 @@ export function ProfileSummaryView({
           followMutation={followMutation}
           onCreateCard={onCreateCard}
           onEditAgent={handleEditAgent}
+          onEditInstance={
+            canEditAgent && handleEditPersona && managedAgent
+              ? () => requestOpenEditAgent(managedAgent.pubkey)
+              : undefined
+          }
           agentActionDisabled={isAgentActionPending}
           agentActionLabel={
             isOwner === true && managedAgent

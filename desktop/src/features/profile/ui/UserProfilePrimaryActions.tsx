@@ -4,6 +4,7 @@ import {
   Pencil,
   Play,
   RefreshCw,
+  SlidersHorizontal,
   Sparkles,
   Square,
   UserMinus,
@@ -34,6 +35,7 @@ export function ProfilePrimaryActions({
   onAgentRestart,
   onCreateCard,
   onEditAgent,
+  onEditInstance,
   onMessage,
   pubkey,
   unfollowMutation,
@@ -49,6 +51,7 @@ export function ProfilePrimaryActions({
   onAgentRestart?: () => void;
   onCreateCard?: () => void;
   onEditAgent: () => void;
+  onEditInstance?: () => void;
   onMessage?: () => void;
   pubkey: string;
   unfollowMutation: ReturnType<typeof useUnfollowMutation>;
@@ -66,7 +69,7 @@ export function ProfilePrimaryActions({
   };
 
   return (
-    <div className="flex items-center justify-center gap-8">
+    <div className="flex flex-wrap items-center justify-center gap-8">
       {showFollowAction ? (
         <ProfileQuickAction
           active={isFollowing}
@@ -89,9 +92,17 @@ export function ProfilePrimaryActions({
       {canEditAgent ? (
         <ProfileQuickAction
           icon={Pencil}
-          label="Edit"
+          label={onEditInstance ? "Edit definition" : "Edit"}
           onClick={onEditAgent}
           testId="user-profile-edit-agent"
+        />
+      ) : null}
+      {onEditInstance ? (
+        <ProfileQuickAction
+          icon={SlidersHorizontal}
+          label="Edit instance"
+          onClick={onEditInstance}
+          testId="user-profile-edit-instance"
         />
       ) : null}
       {onAgentPrimaryAction && agentActionLabel ? (
@@ -192,7 +203,7 @@ function ProfileQuickAction({
         <button
           aria-label={label}
           className={cn(
-            "flex h-12 w-12 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+            "flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50",
             active
               ? "bg-foreground text-background hover:bg-foreground/90"
               : "bg-muted/60 text-foreground hover:bg-muted/80",
