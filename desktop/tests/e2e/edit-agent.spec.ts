@@ -64,14 +64,17 @@ async function openEditDialog(page: import("@playwright/test").Page) {
   });
 }
 
-async function openLinkedAgentProfile(page: import("@playwright/test").Page) {
+async function openLinkedAgentProfile(
+  page: import("@playwright/test").Page,
+  { status = "stopped" }: { status?: "running" | "stopped" } = {},
+) {
   await installMockBridge(page, {
     managedAgents: [
       {
         pubkey: AGENT_PUBKEY,
         name: AGENT_NAME,
         personaId: PERSONA_ID,
-        status: "stopped",
+        status,
         channelNames: ["agents"],
       },
     ],
@@ -85,7 +88,26 @@ async function openLinkedAgentProfile(page: import("@playwright/test").Page) {
   });
 
   await page.goto("/");
-  await page.getByTestId("open-agents-view").click();
+  const openAgentsView = page.getByTestId("open-agents-view");
+  const isMobile = (page.viewportSize()?.width ?? 0) < 768;
+  if (isMobile) {
+    await page.getByRole("button", { name: "Toggle Sidebar" }).click();
+  } else {
+    const sidebarRoot = page.locator('[data-side="left"][data-state]').first();
+    await expect(sidebarRoot).toHaveAttribute(
+      "data-state",
+      /expanded|collapsed/,
+    );
+    if ((await sidebarRoot.getAttribute("data-state")) === "collapsed") {
+      await page.getByRole("button", { name: "Toggle Sidebar" }).click();
+    }
+    await expect(sidebarRoot).toHaveAttribute("data-state", "expanded");
+  }
+  await expect(openAgentsView).toBeInViewport();
+  await openAgentsView.click();
+  if (isMobile) {
+    await page.keyboard.press("Escape");
+  }
   await page
     .getByRole("button", { name: "Edit E2E Persona agent profile" })
     .click();
@@ -419,6 +441,84 @@ test.describe("edit agent dialog", () => {
       timeout: 10_000,
     });
     await expect(page.getByTestId("persona-dialog")).not.toBeVisible();
+  });
+
+  test("keeps every linked-agent action at a touch-safe size at 390px", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openLinkedAgentProfile(page, { status: "running" });
+
+    const panel = page.getByTestId("user-profile-panel");
+    const panelBox = await panel.boundingBox();
+    expect(panelBox).not.toBeNull();
+    if (!panelBox) {
+      throw new Error("Profile panel must have a layout box");
+    }
+
+    const actionNames = [
+      "Follow",
+      "Message",
+      "Edit definition",
+      "Edit instance",
+      "Stop",
+      "Restart Agent",
+      "Create card",
+    ];
+    const actionBoxes: Array<{
+      height: number;
+      width: number;
+      x: number;
+      y: number;
+    }> = [];
+    for (const name of actionNames) {
+      const action = panel.getByRole("button", { name, exact: true });
+      await expect(action).toBeVisible();
+      await expect(action).toHaveCSS("width", "48px");
+      await expect(action).toHaveCSS("height", "48px");
+      const box = await action.boundingBox();
+      expect(box, `${name} action must have a layout box`).not.toBeNull();
+      if (!box) {
+        throw new Error(`${name} action must have a layout box`);
+      }
+      actionBoxes.push(box);
+    }
+
+    for (const box of actionBoxes) {
+      expect(box.x).toBeGreaterThanOrEqual(panelBox.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(
+        panelBox.x + panelBox.width,
+      );
+    }
+    expect(new Set(actionBoxes.map((box) => Math.round(box.y))).size).toBe(2);
+
+    await testInfo.attach("linked-agent-actions-390px", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+  });
+
+  test("relay-only non-owners cannot open either agent editor", async ({
+    page,
+  }) => {
+    await installMockBridge(page);
+    await page.goto("/");
+    await page.getByTestId("channel-agents").click();
+
+    const messageRow = page
+      .getByTestId("message-row")
+      .filter({ hasText: "Indexing the channel catalog now." });
+    await expect(messageRow).toBeVisible();
+    await messageRow.getByRole("button").first().click();
+
+    const panel = page.getByTestId("user-profile-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel.getByTestId("user-profile-edit-agent")).toHaveCount(0);
+    await expect(panel.getByTestId("user-profile-edit-instance")).toHaveCount(
+      0,
+    );
+    await expect(page.getByTestId("persona-dialog")).toHaveCount(0);
+    await expect(page.getByTestId("edit-agent-dialog")).toHaveCount(0);
   });
 
   test("linked instance editor saves parallelism without updating the definition", async ({

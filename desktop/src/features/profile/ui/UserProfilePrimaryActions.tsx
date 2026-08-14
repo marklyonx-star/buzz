@@ -69,7 +69,7 @@ export function ProfilePrimaryActions({
   };
 
   return (
-    <div className="flex items-center justify-center gap-8">
+    <div className="flex flex-wrap items-center justify-center gap-8">
       {showFollowAction ? (
         <ProfileQuickAction
           active={isFollowing}
@@ -203,7 +203,7 @@ function ProfileQuickAction({
         <button
           aria-label={label}
           className={cn(
-            "flex h-12 w-12 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+            "flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50",
             active
               ? "bg-foreground text-background hover:bg-foreground/90"
               : "bg-muted/60 text-foreground hover:bg-muted/80",
