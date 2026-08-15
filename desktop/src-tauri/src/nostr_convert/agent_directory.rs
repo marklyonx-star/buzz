@@ -150,9 +150,10 @@ pub(crate) fn agent_channel_ids_from_member_events(
             let Some(pubkey) = tag.get(1) else {
                 continue;
             };
-            if agent_pubkeys.contains(pubkey) {
+            let pubkey = pubkey.to_ascii_lowercase();
+            if agent_pubkeys.contains(&pubkey) {
                 channel_ids
-                    .entry(pubkey.clone())
+                    .entry(pubkey)
                     .or_default()
                     .insert(channel_id.to_string());
             }
@@ -316,6 +317,32 @@ mod tests {
             Some(&vec!["family".to_string()])
         );
         assert!(!channel_ids.contains_key(&stranger));
+    }
+
+    #[test]
+    fn managed_agent_channel_ids_normalize_uppercase_member_pubkeys() {
+        let relay_keys = Keys::generate();
+        let agent_pubkey = "ab".repeat(32);
+        let uppercase_pubkey = agent_pubkey.to_ascii_uppercase();
+        let candidates = [agent_pubkey.clone()].into_iter().collect();
+        let membership = EventBuilder::new(Kind::Custom(39002), "")
+            .tags([
+                Tag::parse(["d", "family"]).expect("parse d tag"),
+                Tag::parse(["p", &uppercase_pubkey, "", "bot"]).expect("parse agent tag"),
+            ])
+            .sign_with_keys(&relay_keys)
+            .expect("sign membership");
+
+        let channel_ids = agent_channel_ids_from_member_events(
+            &[membership],
+            &candidates,
+            &relay_keys.public_key().to_hex(),
+        );
+
+        assert_eq!(
+            channel_ids.get(&agent_pubkey),
+            Some(&vec!["family".to_string()])
+        );
     }
 
     #[test]

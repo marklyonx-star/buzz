@@ -5,12 +5,24 @@ use crate::{
 const RELAY_DIRECTORY_PAGE_SIZE: usize = 500;
 const PROFILE_AUTHOR_CHUNK_SIZE: usize = 250;
 
-fn advance_relay_cursor(filter: &mut serde_json::Value, page: &[nostr::Event]) {
+fn advance_relay_cursor(
+    filter: &mut serde_json::Value,
+    page: &[nostr::Event],
+) -> Result<(), String> {
     let last = page
         .last()
         .expect("a full relay page always has a last event");
-    filter["until"] = serde_json::json!(last.created_at.as_secs());
-    filter["before_id"] = serde_json::json!(last.id.to_hex());
+    let next_until = last.created_at.as_secs();
+    let next_before_id = last.id.to_hex();
+    if filter.get("until").and_then(serde_json::Value::as_u64) == Some(next_until)
+        && filter.get("before_id").and_then(serde_json::Value::as_str)
+            == Some(next_before_id.as_str())
+    {
+        return Err("relay directory pagination made no progress".to_string());
+    }
+    filter["until"] = serde_json::json!(next_until);
+    filter["before_id"] = serde_json::json!(next_before_id);
+    Ok(())
 }
 
 async fn query_all_relay_pages(
@@ -23,7 +35,7 @@ async fn query_all_relay_pages(
         let page = query_relay(state, &[filter.clone()]).await?;
         let done = page.len() < RELAY_DIRECTORY_PAGE_SIZE;
         if !done {
-            advance_relay_cursor(&mut filter, &page);
+            advance_relay_cursor(&mut filter, &page)?;
         }
         events.extend(page);
         if done {
@@ -125,9 +137,26 @@ mod tests {
             .expect("sign cursor event");
         let mut filter = serde_json::json!({"kinds": [30177]});
 
-        advance_relay_cursor(&mut filter, std::slice::from_ref(&event));
+        advance_relay_cursor(&mut filter, std::slice::from_ref(&event))
+            .expect("first cursor must advance");
 
         assert_eq!(filter["until"], 42);
         assert_eq!(filter["before_id"], event.id.to_hex());
+    }
+
+    #[test]
+    fn relay_directory_cursor_rejects_a_repeated_page() {
+        let event = EventBuilder::new(Kind::Custom(30177), "{}")
+            .custom_created_at(Timestamp::from(42))
+            .sign_with_keys(&Keys::generate())
+            .expect("sign cursor event");
+        let mut filter = serde_json::json!({"kinds": [30177]});
+
+        advance_relay_cursor(&mut filter, std::slice::from_ref(&event))
+            .expect("first cursor must advance");
+        let error = advance_relay_cursor(&mut filter, std::slice::from_ref(&event))
+            .expect_err("a repeated page must stop pagination");
+
+        assert_eq!(error, "relay directory pagination made no progress");
     }
 }
