@@ -150,7 +150,10 @@ pub(crate) fn agent_channel_ids_from_member_events(
             let Some(pubkey) = tag.get(1) else {
                 continue;
             };
-            let pubkey = pubkey.to_ascii_lowercase();
+            let Ok(pubkey) = nostr::PublicKey::from_hex(pubkey) else {
+                continue;
+            };
+            let pubkey = pubkey.to_hex();
             if agent_pubkeys.contains(&pubkey) {
                 channel_ids
                     .entry(pubkey)
